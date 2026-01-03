@@ -1,149 +1,233 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
+  View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Modal, TextInput
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export default function ProfileScreen({ navigation }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [age, setAge] = useState('');
-  const [hairType, setHairType] = useState('');
-  const [hairConcern, setHairConcern] = useState('');
+export default function ProfileScreen({ onLogout }) {
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [newAge, setNewAge] = useState('');
 
-  const handleRegister = () => {
-    if (
-      !name ||
-      !email ||
-      !password ||
-      !confirmPassword ||
-      !age ||
-      !hairType ||
-      !hairConcern
-    ) {
-      Alert.alert('Error', 'Please fill all fields');
-      return;
-    }
-    if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
-      return;
-    }
-    Alert.alert('Registration Successful', `Welcome, ${name}!`);
-    navigation.navigate('Search', { userHairType: hairType });
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const token = await AsyncStorage.getItem('access_token');
+
+        if (!token) {
+          Alert.alert('Not logged in');
+          onLogout();
+          return;
+        }
+
+        const response = await fetch('http://192.168.0.101:5000/profile', {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!response.ok) {
+          if (response.status === 401) {
+            Alert.alert('Session expired. Please login again.');
+            await AsyncStorage.removeItem('access_token');
+            await AsyncStorage.removeItem('email');
+            onLogout();
+          } else {
+            throw new Error('Failed to load profile');
+          }
+          return;
+        }
+
+        const data = await response.json();
+        setProfile(data);
+      } catch (error) {
+        Alert.alert('Error', error.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, [onLogout]);
+
+  const logout = async () => {
+    await AsyncStorage.removeItem('access_token');
+    await AsyncStorage.removeItem('email');
+    onLogout();
   };
 
-  const handleLogin = () => {
-    if (!email || !password) {
-      Alert.alert('Error', 'Please enter email and password');
-      return;
+  const updateAge = async () => {
+    try {
+      const token = await AsyncStorage.getItem('access_token');
+      const response = await fetch('http://192.168.0.101:5000/update-profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ age: newAge }),
+      });
+
+      if (!response.ok) throw new Error('Failed to update profile');
+
+      const updated = await response.json();
+      setProfile(updated);
+      setModalVisible(false);
+      setNewAge('');
+    } catch (error) {
+      Alert.alert('Error', error.message);
     }
-    Alert.alert('Login Successful', `Welcome back, ${email}!`);
-    // For demo, navigate with default hair type
-    navigation.navigate('Search', { userHairType: 'Normal' });
   };
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#6200EE" />
+      </View>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <View style={styles.center}>
+        <Text style={{ fontSize: 18, color: '#333' }}>No profile data found.</Text>
+        <TouchableOpacity style={styles.button} onPress={logout}>
+          <Text style={styles.buttonText}>Go to Login</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Register / Login</Text>
+      <Text style={styles.icon}>👤</Text>
+      <Text style={styles.title}>My Profile</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Name"
-        value={name}
-        onChangeText={setName}
-      />
+      <Text style={styles.label}>Username:</Text>
+      <Text style={styles.value}>{profile.username}</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        keyboardType="email-address"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-      />
+      <Text style={styles.label}>Hair Type:</Text>
+      <Text style={styles.value}>{profile.hair_type}</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        secureTextEntry
-        value={password}
-        onChangeText={setPassword}
-      />
+      <Text style={styles.label}>Age:</Text>
+      <Text style={styles.value}>{profile.age || 'Not set'}</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Confirm Password"
-        secureTextEntry
-        value={confirmPassword}
-        onChangeText={setConfirmPassword}
-      />
-
-      <TextInput
-        style={styles.input}
-        placeholder="Age"
-        keyboardType="numeric"
-        value={age}
-        onChangeText={setAge}
-      />
-
-      <TextInput
-        style={styles.input}
-        placeholder="Hair Type (Dry, Oily, Normal)"
-        value={hairType}
-        onChangeText={setHairType}
-      />
-
-      <TextInput
-        style={styles.input}
-        placeholder="Hair Concern"
-        value={hairConcern}
-        onChangeText={setHairConcern}
-      />
-
-      <TouchableOpacity style={styles.button} onPress={handleRegister}>
-        <Text style={styles.buttonText}>Register</Text>
+      <TouchableOpacity style={styles.editButton} onPress={() => setModalVisible(true)}>
+        <Text style={styles.editButtonText}>Edit Age</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={[styles.button, styles.loginButton]}
-        onPress={handleLogin}
+        style={styles.logoutButton}
+        onPress={logout}
+        accessibilityLabel="Logout button"
       >
-        <Text style={[styles.buttonText, styles.loginButtonText]}>Login</Text>
+        <Text style={styles.logoutButtonText}>Logout</Text>
       </TouchableOpacity>
+
+      {/* Modal to edit age */}
+      <Modal visible={modalVisible} animationType="slide" transparent>
+        <View style={styles.modalView}>
+          <Text style={styles.modalText}>Enter your age:</Text>
+          <TextInput
+            style={styles.input}
+            keyboardType="numeric"
+            value={newAge}
+            onChangeText={setNewAge}
+          />
+          <TouchableOpacity style={styles.modalButton} onPress={updateAge}>
+            <Text style={styles.modalButtonText}>Save</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setModalVisible(false)}>
+            <Text style={{ marginTop: 10, color: '#888' }}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, justifyContent: 'center', backgroundColor: '#fff' },
-  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
-  input: {
-    borderColor: '#ccc',
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
+  container: { flex: 1, backgroundColor: '#f6f5ff', padding: 30, justifyContent: 'center' },
+  title: { fontSize: 28, fontWeight: '700', color: '#6200EE', marginBottom: 20, textAlign: 'center' },
+  icon: { fontSize: 40, textAlign: 'center', marginBottom: 10 },
+  label: { fontSize: 18, fontWeight: '600', color: '#333', marginTop: 10 },
+  value: { fontSize: 16, color: '#555', marginBottom: 10 },
+  logoutButton: {
+    marginTop: 30,
+    backgroundColor: '#d32f2f',
+    paddingVertical: 14,
+    borderRadius: 30,
+    alignItems: 'center',
+  },
+  logoutButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 18,
+  },
+  editButton: {
+    marginTop: 20,
+    backgroundColor: '#03a9f4',
+    paddingVertical: 12,
+    borderRadius: 30,
+    alignItems: 'center',
+  },
+  editButtonText: {
+    color: '#fff',
+    fontWeight: '600',
     fontSize: 16,
-    marginBottom: 12,
-    backgroundColor: '#f9f9f9',
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   button: {
+    marginTop: 20,
     backgroundColor: '#6200EE',
-    padding: 15,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 30,
+  },
+  buttonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 16,
+  },
+  modalView: {
+    margin: 30,
+    backgroundColor: '#fff',
+    padding: 30,
+    borderRadius: 20,
+    alignItems: 'center',
+    shadowColor: '#000',
+    elevation: 10,
+    marginTop: '50%',
+  },
+  modalText: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 15,
+  },
+  input: {
+    width: 100,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    padding: 10,
+    fontSize: 16,
     borderRadius: 10,
-    marginTop: 10,
+    textAlign: 'center',
   },
-  buttonText: { color: '#fff', fontSize: 18, textAlign: 'center' },
-  loginButton: {
-    backgroundColor: '#03DAC5',
+  modalButton: {
+    marginTop: 20,
+    backgroundColor: '#6200EE',
+    paddingVertical: 10,
+    paddingHorizontal: 25,
+    borderRadius: 20,
   },
-  loginButtonText: {
-    color: '#000',
+  modalButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 16,
   },
 });
